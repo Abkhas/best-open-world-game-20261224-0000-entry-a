@@ -44,11 +44,19 @@ function line(ctx, a, b, stroke, width) {
 function hash(n) { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); }
 
 LW.drawSkyAndHorizon = function drawSkyAndHorizon(ctx, state) {
-  const bands = ['#79aeb6', '#9fc4bd', '#c9dcbe', '#eed3a0', '#f2bd7e'];
-  bands.forEach(function (c, i) {
-    ctx.fillStyle = c; ctx.fillRect(0, i * 72, LW.VIEW_W, 72);
-  });
-  ctx.fillStyle = '#f2bd7e'; ctx.fillRect(0, 360, LW.VIEW_W, LW.VIEW_H - 360);
+  // Dawn gradient, not flat bands: teal zenith melting to amber at the tide.
+  const sky = ctx.createLinearGradient(0, 0, 0, 380);
+  sky.addColorStop(0, '#6fa8b4'); sky.addColorStop(0.38, '#a8c8ba');
+  sky.addColorStop(0.68, '#e3d9ae'); sky.addColorStop(1, '#f4c384');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, LW.VIEW_W, LW.VIEW_H);
+  // Thin dawn cloud streaks, drifting slowly (parallax layer one).
+  ctx.fillStyle = 'rgba(255,244,220,0.5)';
+  for (let i = 0; i < 7; i++) {
+    const cx = ((hash(i * 13.7) * 1200 + state.t * (2 + i)) % 1240) - 110;
+    const cy = 34 + hash(i * 7.3) * 130, cw = 90 + hash(i * 3.9) * 170;
+    ctx.beginPath(); ctx.ellipse(cx, cy, cw, 7 + hash(i) * 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx + cw * 0.4, cy + 9, cw * 0.6, 5, 0, 0, Math.PI * 2); ctx.fill();
+  }
   // Low sun disc + glow, east.
   const sun = LW.projectPoint(state, 90, 26, 190);
   if (sun) {
@@ -57,15 +65,30 @@ LW.drawSkyAndHorizon = function drawSkyAndHorizon(ctx, state) {
     ctx.fillStyle = rg; ctx.fillRect(sun.x - 160, sun.y - 160, 320, 320);
     ctx.fillStyle = '#fff0bc'; ctx.beginPath(); ctx.arc(sun.x, sun.y, 26, 0, Math.PI * 2); ctx.fill();
   }
-  // Far rim hills, two silhouette bands.
-  for (const band of [{ z: 168, h: 20, c: '#5d7f83' }, { z: 150, h: 13, c: '#46696d' }]) {
-    ctx.beginPath(); ctx.moveTo(-20, 420);
-    for (let x = -130; x <= 130; x += 10) {
-      const p = LW.projectPoint(state, x, band.h * (0.55 + hash(x * 3 + band.z) * 0.8), band.z);
+  // Far rim hills: THREE silhouette depths with mist between them, so the
+  // horizon reads as distance, not a flat backdrop (parallax layers 2-4).
+  for (const band of [
+    { z: 196, h: 30, c: '#8faeac' },
+    { z: 172, h: 21, c: '#5f8587' },
+    { z: 150, h: 13, c: '#40666b' },
+  ]) {
+    ctx.beginPath(); ctx.moveTo(-20, 430);
+    for (let x = -140; x <= 140; x += 8) {
+      const ridge = band.h * (0.5 + hash(Math.round(x / 8) * 3 + band.z) * 0.85);
+      const p = LW.projectPoint(state, x, ridge, band.z);
       if (p) ctx.lineTo(p.x, p.y);
     }
-    ctx.lineTo(LW.VIEW_W + 20, 420); ctx.closePath();
+    ctx.lineTo(LW.VIEW_W + 20, 430); ctx.closePath();
     ctx.fillStyle = band.c; ctx.fill();
+    // Mist band hugging the foot of each ridge.
+    const foot = LW.projectPoint(state, 0, 1.2, band.z);
+    if (foot) {
+      const mg = ctx.createLinearGradient(0, foot.y - 26, 0, foot.y + 14);
+      mg.addColorStop(0, 'rgba(240,244,228,0)');
+      mg.addColorStop(0.65, 'rgba(240,244,228,0.34)');
+      mg.addColorStop(1, 'rgba(240,244,228,0)');
+      ctx.fillStyle = mg; ctx.fillRect(0, foot.y - 26, LW.VIEW_W, 40);
+    }
   }
 };
 
@@ -107,12 +130,42 @@ LW.drawValleyGround = function drawValleyGround(ctx, state) {
       fill = checker ? '#a2835a' : '#9d7e56'; // dry mudflat
     }
     poly(ctx, pts, fill);
-    if (hAvg < state.tide - 0.05 && hash(t.gx * 7 + t.gz) > 0.86) {
-      const a = LW.projectPoint(state, t.gx + 1, state.tide + 0.03, t.gz + 3);
-      const b = LW.projectPoint(state, t.gx + 4.6, state.tide + 0.03, t.gz + 3.4);
-      line(ctx, a, b, 'rgba(190,235,230,0.5)', Math.max(1, (a ? a.s : 4) * 0.06));
+    // Ground texture: wet-mud speckle + dawn sheen streaks on dry tiles,
+    // animated sparkle lanes on open water. Deterministic per tile.
+    const seed = hash(t.gx * 7 + t.gz * 3);
+    if (hAvg < state.tide - 0.05) {
+      if (seed > 0.55) {
+        const wob = Math.sin(state.t * 1.7 + t.gx * 0.4 + t.gz) * 0.7;
+        const a = LW.projectPoint(state, t.gx + 1 + wob, state.tide + 0.03, t.gz + 3);
+        const b = LW.projectPoint(state, t.gx + 5.4 + wob, state.tide + 0.03, t.gz + 3.5);
+        line(ctx, a, b, 'rgba(205,242,236,0.55)', Math.max(1, (a ? a.s : 4) * 0.07));
+      }
+      if (seed > 0.88) { // amber sun-glitter lane
+        const a = LW.projectPoint(state, t.gx + 3, state.tide + 0.04, t.gz + 8);
+        const b = LW.projectPoint(state, t.gx + 7.5, state.tide + 0.04, t.gz + 8.4);
+        line(ctx, a, b, 'rgba(255,214,140,0.6)', Math.max(1, (a ? a.s : 4) * 0.08));
+      }
+    } else if (seed > 0.4) {
+      for (let k = 0; k < 3; k++) {
+        const sx = t.gx + 2 + hash(t.gx + k * 31 + t.gz) * 9;
+        const sz = t.gz + 2 + hash(t.gz + k * 17 + t.gx) * 9;
+        const sp = LW.projectPoint(state, sx, Math.max(LW.groundHeight(sx, sz), state.tide) + 0.04, sz);
+        if (sp && sp.s > 3) {
+          ctx.fillStyle = k ? 'rgba(70,52,32,0.35)' : 'rgba(240,220,180,0.4)';
+          ctx.beginPath(); ctx.ellipse(sp.x, sp.y, Math.max(1, sp.s * 0.34), Math.max(0.7, sp.s * 0.11), 0, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      if (hAvg < state.tide + 0.4 && seed > 0.72) { // wet sheen mirror streak
+        const a = LW.projectPoint(state, t.gx + 1.5, state.tide + 0.05, t.gz + 6);
+        const b = LW.projectPoint(state, t.gx + 8, state.tide + 0.05, t.gz + 6.6);
+        line(ctx, a, b, 'rgba(190,228,222,0.42)', Math.max(1, (a ? a.s : 4) * 0.09));
+      }
     }
   }
+  // Foreground depth falloff: near mud darker + warmer, vignette corners.
+  const fg = ctx.createLinearGradient(0, 470, 0, LW.VIEW_H);
+  fg.addColorStop(0, 'rgba(60,38,18,0)'); fg.addColorStop(1, 'rgba(60,38,18,0.34)');
+  ctx.fillStyle = fg; ctx.fillRect(0, 470, LW.VIEW_W, LW.VIEW_H - 470);
 };
 
 // One causeway: ink-black planks + ochre edge on the laid part, pale stakes
@@ -143,20 +196,60 @@ LW.drawRouteLine = function drawRouteLine(ctx, state, route) {
     const y0 = Math.max(LW.groundHeight(p0.x, p0.z), state.tide) + 0.55;
     const y1 = Math.max(LW.groundHeight(p1.x, p1.z), state.tide) + 0.55;
     if (laid) {
+      // Ink-black PLANK deck: alternating tarred boards, never a flat band.
       poly(ctx, [
         LW.projectPoint(state, p0.x - nx * W, y0, p0.z - nz * W),
         LW.projectPoint(state, p0.x + nx * W, y0, p0.z + nz * W),
         LW.projectPoint(state, p1.x + nx * W, y1, p1.z + nz * W),
         LW.projectPoint(state, p1.x - nx * W, y1, p1.z - nz * W),
-      ], i % 2 ? '#171008' : '#20160d');
-      // Ochre edge rails + wet ink centre line: the scar that reads at 384.
+      ], i % 2 ? '#241a10' : '#32241a');
+      // Cross-plank seams + pale worn board ends catching dawn light.
+      line(ctx, LW.projectPoint(state, p0.x - nx * W, y0 + 0.05, p0.z - nz * W),
+        LW.projectPoint(state, p0.x + nx * W, y0 + 0.05, p0.z + nz * W), 'rgba(232,196,140,0.75)', 2.2);
+      const midx = (p0.x + p1.x) / 2, midz = (p0.z + p1.z) / 2, midy = (y0 + y1) / 2;
+      line(ctx, LW.projectPoint(state, midx - nx * W * 0.92, midy + 0.05, midz - nz * W * 0.92),
+        LW.projectPoint(state, midx + nx * W * 0.92, midy + 0.05, midz + nz * W * 0.92), 'rgba(10,7,4,0.8)', 2);
+      // Wet ink sheen: glossy centre lane + offset sky reflection.
+      line(ctx, LW.projectPoint(state, p0.x - nx * 0.35, y0 + 0.09, p0.z - nz * 0.35),
+        LW.projectPoint(state, p1.x - nx * 0.35, y1 + 0.09, p1.z - nz * 0.35), 'rgba(150,210,215,0.5)', 3);
+      line(ctx, LW.projectPoint(state, p0.x + nx * 0.3, y0 + 0.09, p0.z + nz * 0.3),
+        LW.projectPoint(state, p1.x + nx * 0.3, y1 + 0.09, p1.z + nz * 0.3), '#0a0605', 4.5);
+      // Ochre edge rails: permanent inked road, warm against grey flood.
       line(ctx, LW.projectPoint(state, p0.x - nx * W, y0 + 0.06, p0.z - nz * W),
         LW.projectPoint(state, p1.x - nx * W, y1 + 0.06, p1.z - nz * W), '#e09a3a', 3.4);
       line(ctx, LW.projectPoint(state, p0.x + nx * W, y0 + 0.06, p0.z + nz * W),
         LW.projectPoint(state, p1.x + nx * W, y1 + 0.06, p1.z + nz * W), '#e09a3a', 3.4);
-      line(ctx, LW.projectPoint(state, p0.x, y0 + 0.08, p0.z),
-        LW.projectPoint(state, p1.x, y1 + 0.08, p1.z), '#050403', 5.5);
+      // Rope handrail on posts, sagging between — the road is BUILT, alive.
+      if (i % 3 === 0) {
+        for (const side of [-1, 1]) {
+          const bx = p0.x + nx * (W + 0.25) * side, bz = p0.z + nz * (W + 0.25) * side;
+          line(ctx, LW.projectPoint(state, bx, y0 - 0.1, bz),
+            LW.projectPoint(state, bx, y0 + 1.05, bz), '#4a3520', 3);
+          const cap = LW.projectPoint(state, bx, y0 + 1.05, bz);
+          if (cap) { ctx.fillStyle = '#e09a3a'; ctx.beginPath(); ctx.arc(cap.x, cap.y, Math.max(1.6, cap.s * 0.09), 0, Math.PI * 2); ctx.fill(); }
+        }
+      }
+      if (i % 3 !== 2) {
+        for (const side of [-1, 1]) {
+          const a = LW.projectPoint(state, p0.x + nx * (W + 0.25) * side, y0 + 1.0, p0.z + nz * (W + 0.25) * side);
+          const b = LW.projectPoint(state, p1.x + nx * (W + 0.25) * side, y1 + 1.0, p1.z + nz * (W + 0.25) * side);
+          if (a && b) {
+            ctx.strokeStyle = 'rgba(216,190,140,0.9)'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(a.x, a.y);
+            ctx.quadraticCurveTo((a.x + b.x) / 2, Math.max(a.y, b.y) + Math.abs(b.x - a.x) * 0.05 + 2, b.x, b.y);
+            ctx.stroke();
+          }
+        }
+      }
     } else if (r.progress > 0 || state.shot === 'cover') {
+      // Grey flooded side: cold water wash where the road is NOT yet inked,
+      // so laid-vs-unlaid contrast carries the mutation at a glance.
+      poly(ctx, [
+        LW.projectPoint(state, p0.x - nx * W, state.tide + 0.03, p0.z - nz * W),
+        LW.projectPoint(state, p0.x + nx * W, state.tide + 0.03, p0.z + nz * W),
+        LW.projectPoint(state, p1.x + nx * W, state.tide + 0.03, p1.z + nz * W),
+        LW.projectPoint(state, p1.x - nx * W, state.tide + 0.03, p1.z - nz * W),
+      ], 'rgba(70,95,105,0.34)');
       // Ahead of the hammer: pale survey stakes + dotted ink line to come.
       if (i % 3 === 0) {
         const base = LW.projectPoint(state, p0.x, Math.max(LW.groundHeight(p0.x, p0.z), state.tide), p0.z);
@@ -220,17 +313,32 @@ function drawStiltHouse(ctx, state, x, z, scale, roof, lit, grey) {
     ctx.strokeStyle = 'rgba(200,240,235,0.65)'; ctx.lineWidth = Math.max(1.4, c.s * 0.1);
     ctx.beginPath(); ctx.ellipse(c.x, c.y + (state.tide - gy) * c.s + wallH * 0.55, w * 0.62, w * 0.13, 0, 0, Math.PI * 2); ctx.stroke();
   }
+  // Reflection shimmering under the house in the tide.
+  ctx.fillStyle = grey ? 'rgba(120,135,145,0.35)' : 'rgba(255,205,120,0.3)';
+  ctx.beginPath();
+  ctx.ellipse(c.x, c.y + wallH * 0.62, w * 0.5, Math.max(1.5, wallH * 0.1), 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.fillStyle = grey ? '#8b9299' : '#e6d3a8';
   ctx.fillRect(c.x - w / 2, c.y - wallH, w, wallH);
+  ctx.fillStyle = grey ? 'rgba(60,68,76,0.5)' : 'rgba(160,110,60,0.4)'; // shaded side wall
+  ctx.fillRect(c.x + w * 0.22, c.y - wallH, w * 0.28, wallH);
   ctx.strokeStyle = 'rgba(30,20,12,0.55)'; ctx.lineWidth = Math.max(1, c.s * 0.07);
   ctx.strokeRect(c.x - w / 2, c.y - wallH, w, wallH);
-  // Roof with overhang.
+  // Roof with overhang: sunlit slope vs shaded slope.
   ctx.beginPath();
   ctx.moveTo(c.x - w * 0.62, c.y - wallH);
   ctx.lineTo(c.x, c.y - wallH - roofH);
+  ctx.lineTo(c.x, c.y - wallH);
+  ctx.closePath(); ctx.fillStyle = grey ? '#6d757d' : roof; ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(c.x, c.y - wallH - roofH);
   ctx.lineTo(c.x + w * 0.62, c.y - wallH);
-  ctx.closePath(); ctx.fillStyle = grey ? '#5d646b' : roof; ctx.fill();
-  ctx.strokeStyle = 'rgba(30,20,12,0.6)'; ctx.stroke();
+  ctx.lineTo(c.x, c.y - wallH);
+  ctx.closePath(); ctx.fillStyle = grey ? '#4e565e' : '#8a3d16'; ctx.fill();
+  ctx.strokeStyle = 'rgba(30,20,12,0.6)';
+  ctx.beginPath();
+  ctx.moveTo(c.x - w * 0.62, c.y - wallH); ctx.lineTo(c.x, c.y - wallH - roofH);
+  ctx.lineTo(c.x + w * 0.62, c.y - wallH); ctx.stroke();
   // Window: warm lit when inked-open, dark when grey.
   ctx.fillStyle = lit ? '#ffd968' : '#2c343a';
   ctx.fillRect(c.x - w * 0.16, c.y - wallH * 0.72, w * 0.32, wallH * 0.42);
@@ -240,12 +348,13 @@ function drawStiltHouse(ctx, state, x, z, scale, roof, lit, grey) {
   }
 }
 
-// Villager figure (small): coat, head, bucket in the chain.
-function drawVillager(ctx, state, x, z, coat, phase, carrying) {
+// Villager figure: coat, head, parcel/bucket in the chain, one arm waving
+// the ferryman in — the second actor who makes an inked village inhabited.
+function drawVillager(ctx, state, x, z, coat, phase, carrying, waving) {
   const gy = Math.max(LW.groundHeight(x, z), state.tide) + 0.55;
   const feet = LW.projectPoint(state, x, gy, z);
   if (!feet) return;
-  const h = 1.75 * feet.s;
+  const h = 2.05 * feet.s;
   if (h < 7) return;
   const bob = Math.abs(Math.sin(state.t * 3.2 + phase)) * h * 0.045;
   ctx.strokeStyle = '#2c2118'; ctx.lineWidth = Math.max(1.6, h * 0.07); ctx.lineCap = 'round';
@@ -269,6 +378,16 @@ function drawVillager(ctx, state, x, z, coat, phase, carrying) {
     ctx.fillStyle = '#c9a15e'; ctx.strokeStyle = '#6b4a22'; ctx.lineWidth = Math.max(1, h * 0.03);
     ctx.fillRect(feet.x + h * 0.1, feet.y - h * 0.72 - bob, h * 0.3, h * 0.24);
     ctx.strokeRect(feet.x + h * 0.1, feet.y - h * 0.72 - bob, h * 0.3, h * 0.24);
+  }
+  if (waving) { // raised arm, mid-wave toward the causeway
+    const wave = Math.sin(state.t * 5 + phase) * h * 0.09;
+    ctx.strokeStyle = coat; ctx.lineWidth = Math.max(1.8, h * 0.075); ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(feet.x - h * 0.12, feet.y - h * 0.78 - bob);
+    ctx.lineTo(feet.x - h * 0.34 + wave, feet.y - h * 1.12 - bob);
+    ctx.stroke();
+    ctx.fillStyle = '#d9a066';
+    ctx.beginPath(); ctx.arc(feet.x - h * 0.34 + wave, feet.y - h * 1.14 - bob, h * 0.055, 0, Math.PI * 2); ctx.fill();
   }
 }
 
@@ -328,13 +447,15 @@ LW.drawVillage = function drawVillage(ctx, state, village) {
       ctx.closePath(); ctx.fill();
     }
   }
-  // Villagers: waiting + bucket chain when inked-open; nobody when grey.
+  // Villagers: waiting on the jetty + parcel chain when inked-open — two
+  // wave the ferryman in; nobody at all when grey (the loss, in people).
   if (s.inked) {
-    const coats = ['#7a4a8c', '#2e6e6a', '#a83a32', '#3a5a8c', '#6e7a2e'];
-    for (let i = 0; i < 5; i++) {
-      const a = state.t * 0.25 + i * 1.26;
-      const vx = village.x + Math.cos(a) * 4.6, vz = village.z + Math.sin(a) * 3.2 - 2.5;
-      drawVillager(ctx, state, vx, vz, coats[i], i * 1.7, i % 2 === 0);
+    const coats = ['#7a4a8c', '#2e6e6a', '#a83a32', '#3a5a8c', '#6e7a2e', '#c96a1e'];
+    for (let i = 0; i < 6; i++) {
+      const a = state.t * 0.22 + i * 1.05;
+      const vx = village.x + Math.cos(a) * 5.6;
+      const vz = village.z + Math.sin(a) * 2.6 - (i < 3 ? 6.4 : 3.2); // front jetty row, nearer camera
+      drawVillager(ctx, state, vx, vz, coats[i], i * 1.7, i % 2 === 0, i === 1 || i === 4);
     }
   }
   // Name board on the jetty when the village is big enough to read.
@@ -429,6 +550,22 @@ LW.drawLandmark = function drawLandmark(ctx, state, lm) {
     ctx.beginPath(); ctx.arc(X, Y - u * 10.6, u * 3.2 * flick, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#ffd968'; ctx.beginPath(); ctx.arc(X, Y - u * 10.6, u * 1.05, 0, Math.PI * 2); ctx.fill();
   }
+  // Horizon name + distance for the great landmarks: the eye is pulled
+  // across the valley and told how far the pull is (open-world criterion 3).
+  if (['Reed Crown', 'Salt Needle', 'Gull Arch', 'Lantern Hill'].includes(lm.name) &&
+      X > 80 && X < LW.VIEW_W - 80 && Y > 90 && Y < 430) {
+    const dist = Math.round(Math.hypot(lm.x - state.player.x, lm.z - state.player.z) / 10) * 10;
+    const label = lm.name + ' · ' + dist + ' m';
+    ctx.font = 'bold 16px Georgia, serif'; ctx.textAlign = 'center';
+    const tw = ctx.measureText(label).width + 16;
+    const ly = Y - u * 19;
+    if (ly < 128) return; // would hide behind HUD plates — skip, don't clip
+    ctx.fillStyle = 'rgba(28,42,46,0.82)';
+    ctx.beginPath(); ctx.roundRect(X - tw / 2, ly - 19, tw, 25, 6); ctx.fill();
+    ctx.fillStyle = '#e8f0dc'; ctx.fillText(label, X, ly);
+    ctx.strokeStyle = 'rgba(232,240,220,0.55)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(X, ly + 6); ctx.lineTo(X, ly + 20); ctx.stroke();
+  }
 };
 
 // The ferryman-atlas himself: ochre coat, ink hat, parcels on his back,
@@ -472,18 +609,29 @@ LW.drawFerryman = function drawFerryman(ctx, state) {
   ctx.moveTo(hipX, hipY); ctx.lineTo(feet.x + stride * H * 0.22, feet.y - H * 0.26);
   ctx.lineTo(feet.x + stride * H * 0.34, feet.y - H * 0.03);
   ctx.stroke();
-  // Parcels on his back — the task, visible in every frame.
+  // Parcels STRAPPED to his back — grounded stack resting on the coat,
+  // lowest parcel seated at hip height, rope frame tying them to him.
   const carry = Math.max(state.carrying.length, state.shot ? 3 : 0);
   for (let i = 0; i < carry; i++) {
-    const px = shX - H * (0.24 + i * 0.035), py = shY - H * (0.02 + i * 0.13);
+    const px = shX - H * (0.27 + i * 0.02), py = hipY - H * (0.12 + i * 0.17);
     ctx.fillStyle = ['#c9a15e', '#b98d4e', '#d9b878'][i % 3];
     ctx.strokeStyle = '#6b4a22'; ctx.lineWidth = Math.max(1.5, H * 0.01);
-    ctx.save(); ctx.translate(px, py); ctx.rotate(-0.14 + i * 0.1);
-    ctx.fillRect(-H * 0.13, -H * 0.1, H * 0.26, H * 0.2);
-    ctx.strokeRect(-H * 0.13, -H * 0.1, H * 0.26, H * 0.2);
-    ctx.beginPath(); ctx.moveTo(-H * 0.13, 0); ctx.lineTo(H * 0.13, 0);
-    ctx.moveTo(0, -H * 0.1); ctx.lineTo(0, H * 0.1); ctx.stroke();
+    ctx.save(); ctx.translate(px, py); ctx.rotate(-0.05 + i * 0.045);
+    ctx.fillRect(-H * 0.14, -H * 0.085, H * 0.28, H * 0.17);
+    ctx.strokeRect(-H * 0.14, -H * 0.085, H * 0.28, H * 0.17);
+    ctx.beginPath(); ctx.moveTo(-H * 0.14, 0); ctx.lineTo(H * 0.14, 0);
+    ctx.moveTo(0, -H * 0.085); ctx.lineTo(0, H * 0.085); ctx.stroke();
+    // Address label facing camera.
+    ctx.fillStyle = '#f3e7c3'; ctx.fillRect(-H * 0.05, -H * 0.045, H * 0.1, H * 0.07);
     ctx.restore();
+  }
+  if (carry > 0) { // carry-frame rope over the stack into his belt
+    ctx.strokeStyle = '#4a3520'; ctx.lineWidth = Math.max(2, H * 0.018);
+    ctx.beginPath();
+    ctx.moveTo(shX - H * 0.36, hipY - H * 0.04);
+    ctx.lineTo(shX - H * 0.3, hipY - H * (0.1 + carry * 0.17));
+    ctx.lineTo(shX - H * 0.04, shY + H * 0.04);
+    ctx.stroke();
   }
   // Ochre coat with flare, belt, teal scarf snapping in the wind.
   ctx.fillStyle = '#d97c26';
@@ -522,18 +670,38 @@ LW.drawFerryman = function drawFerryman(ctx, state) {
     : onFerry ? 'pole' : 'walk';
   if (pose === 'hammer') {
     const raise = state.shot ? 1 : 0.5 + 0.5 * Math.sin(state.t * 3.4);
-    // Both hands grip the haft; the head sits ON the haft axis, cocked back
-    // over the stake at his feet so the next blow's contact point is clear.
-    const handX = shX + H * (0.3 + raise * 0.1), handY = shY - H * (0.04 + raise * 0.2);
-    const tipX = handX + H * 0.26, tipY = handY - H * 0.13;
+    // MALLET, unmistakable: long haft, big cylindrical wooden head with two
+    // flat striking faces + iron bands, cocked back over the stake. Motion
+    // ghosts trail the swing arc so the blow reads frozen mid-action.
+    const handX = shX + H * (0.26 + raise * 0.08), handY = shY - H * (0.02 + raise * 0.18);
+    const tipX = handX + H * 0.24, tipY = handY - H * 0.17;
     const haftAngle = Math.atan2(tipY - handY, tipX - handX);
-    ctx.strokeStyle = '#5a3d20'; ctx.lineWidth = H * 0.04;
+    for (let g = 2; g >= 1; g--) { // swing-arc ghosts
+      const ga = haftAngle - g * 0.34;
+      const gx = handX + Math.cos(ga) * H * 0.34, gy2 = handY + Math.sin(ga) * H * 0.34;
+      ctx.save(); ctx.translate(gx, gy2); ctx.rotate(ga + Math.PI / 2);
+      ctx.fillStyle = 'rgba(90,61,32,' + (0.16 / g) + ')';
+      ctx.fillRect(-H * 0.055, -H * 0.15, H * 0.11, H * 0.3);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(90,61,32,' + (0.22 / g) + ')'; ctx.lineWidth = H * 0.03;
+      ctx.beginPath(); ctx.moveTo(handX, handY); ctx.lineTo(gx, gy2); ctx.stroke();
+    }
+    ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = H * 0.042; ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(handX - Math.cos(haftAngle) * H * 0.16, handY - Math.sin(haftAngle) * H * 0.16);
-    ctx.lineTo(tipX, tipY); ctx.stroke();
+    ctx.moveTo(handX - Math.cos(haftAngle) * H * 0.18, handY - Math.sin(haftAngle) * H * 0.18);
+    ctx.lineTo(tipX + Math.cos(haftAngle) * H * 0.04, tipY + Math.sin(haftAngle) * H * 0.04); ctx.stroke();
     ctx.save(); ctx.translate(tipX, tipY); ctx.rotate(haftAngle + Math.PI / 2);
-    ctx.fillStyle = '#2c343a'; ctx.fillRect(-H * 0.06, -H * 0.16, H * 0.12, H * 0.32);
-    ctx.fillStyle = '#7d8894'; ctx.fillRect(-H * 0.06, H * 0.09, H * 0.12, H * 0.07);
+    // Barrel head: warm timber, shaded belly, pale flat faces, iron bands.
+    ctx.fillStyle = '#8a5f30'; ctx.fillRect(-H * 0.075, -H * 0.17, H * 0.15, H * 0.34);
+    ctx.fillStyle = 'rgba(60,38,16,0.45)'; ctx.fillRect(H * 0.02, -H * 0.17, H * 0.055, H * 0.34);
+    ctx.fillStyle = '#d9b878';
+    ctx.fillRect(-H * 0.075, -H * 0.17, H * 0.15, H * 0.045); // top striking face
+    ctx.fillRect(-H * 0.075, H * 0.125, H * 0.15, H * 0.045); // bottom face
+    ctx.fillStyle = '#2c343a';
+    ctx.fillRect(-H * 0.082, -H * 0.115, H * 0.164, H * 0.035); // iron bands
+    ctx.fillRect(-H * 0.082, H * 0.08, H * 0.164, H * 0.035);
+    ctx.strokeStyle = 'rgba(40,26,12,0.8)'; ctx.lineWidth = Math.max(1.5, H * 0.008);
+    ctx.strokeRect(-H * 0.075, -H * 0.17, H * 0.15, H * 0.34);
     ctx.restore();
     ctx.strokeStyle = '#c96a1e'; ctx.lineWidth = H * 0.052;
     ctx.beginPath(); ctx.moveTo(shX + H * 0.12, shY + H * 0.05);
@@ -643,8 +811,8 @@ LW.drawGullFlock = function drawGullFlock(ctx, state) {
   for (const g of state.gulls) {
     const p = LW.projectPoint(state, g.x, g.h + Math.sin(g.phase * 0.4) * 0.8, g.z);
     if (!p || p.s < 1.6) continue;
-    const w = Math.max(7, p.s * 1.5), flap = Math.sin(g.phase) * w * 0.42;
-    ctx.strokeStyle = '#33525c'; ctx.lineWidth = Math.max(1.8, p.s * 0.17); ctx.lineCap = 'round';
+    const w = Math.max(11, p.s * 2.1), flap = Math.sin(g.phase) * w * 0.42;
+    ctx.strokeStyle = '#2c4852'; ctx.lineWidth = Math.max(2.4, p.s * 0.22); ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(p.x - w, p.y - flap);
     ctx.quadraticCurveTo(p.x - w * 0.4, p.y + w * 0.12, p.x, p.y);
@@ -751,6 +919,49 @@ LW.drawHud = function drawHud(ctx, state) {
   textPlate(ctx, 150, 34, ['LOWWATER ATLAS'], { size: 27 });
   // (4) Counter, same top row.
   textPlate(ctx, 800, 34, ['INKED ' + tally.inked + '/7 VILLAGES · PARCELS ' + tally.delivered + '/12'], { size: 23 });
+  // Compass ribbon synced to camera + minimap: cardinal ticks slide with
+  // yaw, village diamonds sit at their true bearings.
+  if (shot === 'cover' || !shot) { // giant verb/delivery plates own centre-top there
+    const cx0 = 386, cw = 252, cy0 = 60;
+    ctx.fillStyle = 'rgba(20,34,38,0.85)';
+    ctx.beginPath(); ctx.roundRect(cx0, cy0, cw, 34, 8); ctx.fill();
+    ctx.strokeStyle = '#d9903a'; ctx.lineWidth = 2; ctx.stroke();
+    const yaw = state.camera.yaw;
+    ctx.textAlign = 'center'; ctx.font = 'bold 17px Georgia, serif';
+    for (const card of [['N', 0], ['NE', Math.PI / 4], ['E', Math.PI / 2], ['SE', 3 * Math.PI / 4],
+                        ['S', Math.PI], ['SW', -3 * Math.PI / 4], ['W', -Math.PI / 2], ['NW', -Math.PI / 4]]) {
+      let rel = card[1] - yaw;
+      while (rel > Math.PI) rel -= Math.PI * 2;
+      while (rel < -Math.PI) rel += Math.PI * 2;
+      if (Math.abs(rel) > 1.05) continue;
+      const tx = cx0 + cw / 2 + (rel / 1.05) * (cw / 2 - 14);
+      ctx.fillStyle = card[0] === 'N' ? '#ffd968' : '#cfe0d8';
+      ctx.fillText(card[0], tx, cy0 + 23);
+    }
+    for (const v of LW.VILLAGES) {
+      let rel = Math.atan2(v.x - state.player.x, v.z - state.player.z) - yaw;
+      while (rel > Math.PI) rel -= Math.PI * 2;
+      while (rel < -Math.PI) rel += Math.PI * 2;
+      if (Math.abs(rel) > 1.05) continue;
+      const tx = cx0 + cw / 2 + (rel / 1.05) * (cw / 2 - 14);
+      ctx.fillStyle = state.villages[v.id].inked ? '#e08a2e' : '#9aa2a9';
+      ctx.beginPath();
+      ctx.moveTo(tx, cy0 + 27); ctx.lineTo(tx - 4, cy0 + 32); ctx.lineTo(tx + 4, cy0 + 32);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = '#ffd968';
+    ctx.beginPath(); ctx.moveTo(cx0 + cw / 2, cy0 + 2); ctx.lineTo(cx0 + cw / 2 - 5, cy0 - 4);
+    ctx.lineTo(cx0 + cw / 2 + 5, cy0 - 4); ctx.closePath(); ctx.fill();
+  }
+  // Quest tracker under the title: the current job, its distance, its stake.
+  if (shot === 'cover' || !shot) {
+    const threat = LW.mostThreatenedVillage(state);
+    if (threat) {
+      const d = Math.round(Math.hypot(threat.village.x - state.player.x, threat.village.z - state.player.z));
+      textPlate(ctx, 168, 92, ['QUEST: ink to ' + threat.village.name + ' · ' + d + ' m'],
+        { size: 19, bg: 'rgba(90,18,10,0.88)', border: '#ffd968', color: '#fff3c4' });
+    }
+  }
   if (shot === 'cover' || !shot) {
     // (3) Giant TIDE number tied to the flooding grey village.
     const threat = LW.mostThreatenedVillage(state);
@@ -843,5 +1054,24 @@ LW.renderValley = function renderValley(ctx, state) {
   if (state.ferry || state.shot === 'delivery') LW.drawFerryBoat(ctx, state);
   LW.drawFerryman(ctx, state);
   LW.drawGullFlock(ctx, state);
+  // Foreground reed silhouettes framing the bottom corners: nearest depth
+  // layer, swaying — the camera sits IN the marsh, not above a diagram.
+  ctx.lineCap = 'round';
+  for (const sideX of [-30, LW.VIEW_W + 30]) {
+    for (let i = 0; i < 9; i++) {
+      const bx = sideX + (sideX < 0 ? 1 : -1) * hash(i * 7.1 + sideX) * 150;
+      const bh = 90 + hash(i * 3.3 + sideX) * 130;
+      const sway = Math.sin(state.t * 1.6 + i * 1.3) * 9;
+      ctx.strokeStyle = i % 3 ? 'rgba(38,58,40,0.92)' : 'rgba(64,84,44,0.92)';
+      ctx.lineWidth = 5 + hash(i + sideX) * 4;
+      ctx.beginPath(); ctx.moveTo(bx, LW.VIEW_H + 6);
+      ctx.quadraticCurveTo(bx + sway * 0.4, LW.VIEW_H - bh * 0.6, bx + sway + (sideX < 0 ? 16 : -16), LW.VIEW_H - bh);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(90,60,30,0.95)'; // cattail head
+      ctx.beginPath();
+      ctx.ellipse(bx + sway + (sideX < 0 ? 16 : -16), LW.VIEW_H - bh - 8, 5, 15, sway * 0.02, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   LW.drawHud(ctx, state);
 };

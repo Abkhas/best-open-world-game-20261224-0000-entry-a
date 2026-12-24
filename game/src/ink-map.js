@@ -50,9 +50,9 @@ LW.drawInkMap = function drawInkMap(ctx, state, x, y, w, h, opts) {
       const X = T.px(p.x), Y = T.py(p.z);
       i === 0 ? ctx.moveTo(X, Y) : ctx.lineTo(X, Y);
     }
-    if (r.inked) { ctx.strokeStyle = '#14100c'; ctx.lineWidth = opts.full ? 5 : 3; ctx.setLineDash([]); }
-    else if (route.kind === 'ferry') { ctx.strokeStyle = 'rgba(14,90,105,0.85)'; ctx.lineWidth = opts.full ? 3 : 2; ctx.setLineDash([6, 5]); }
-    else { ctx.strokeStyle = 'rgba(60,50,38,0.45)'; ctx.lineWidth = opts.full ? 2.5 : 1.5; ctx.setLineDash([2, 5]); }
+    if (r.inked) { ctx.strokeStyle = '#14100c'; ctx.lineWidth = opts.full ? 5 : 4; ctx.setLineDash([]); }
+    else if (route.kind === 'ferry') { ctx.strokeStyle = 'rgba(14,90,105,0.9)'; ctx.lineWidth = opts.full ? 3 : 2.6; ctx.setLineDash([7, 5]); }
+    else { ctx.strokeStyle = 'rgba(60,50,38,0.5)'; ctx.lineWidth = opts.full ? 2.5 : 2; ctx.setLineDash([2, 5]); }
     ctx.stroke(); ctx.setLineDash([]);
     if (!r.inked && r.progress > 0) {
       ctx.beginPath();
@@ -75,15 +75,16 @@ LW.drawInkMap = function drawInkMap(ctx, state, x, y, w, h, opts) {
       ctx.fillStyle = '#241a10'; ctx.fillText(label, T.px(mid.x), T.py(mid.z) + 4);
     }
   });
-  // Landmarks: named silhouettes around the valley.
+  // Landmarks: named on the full atlas; on the mini-map ONLY two big labels
+  // (Reed Crown + Salt Needle) — decluttered so villages/routes read at 384.
   ctx.textAlign = 'center';
   for (const lm of LW.LANDMARKS) {
     const X = T.px(lm.x), Y = T.py(lm.z);
     ctx.fillStyle = '#3a2c1c';
-    ctx.beginPath(); ctx.moveTo(X, Y - (opts.full ? 11 : 7)); ctx.lineTo(X - 6, Y + 4); ctx.lineTo(X + 6, Y + 4); ctx.closePath(); ctx.fill();
-    const majorOnMini = ['Salt Needle', 'Gull Arch', 'Reed Crown', 'Lantern Hill'].includes(lm.name);
+    ctx.beginPath(); ctx.moveTo(X, Y - (opts.full ? 11 : 6)); ctx.lineTo(X - 5, Y + 4); ctx.lineTo(X + 5, Y + 4); ctx.closePath(); ctx.fill();
+    const majorOnMini = ['Salt Needle', 'Reed Crown'].includes(lm.name);
     if (opts.full || majorOnMini) {
-      ctx.font = (opts.full ? 'bold 16px' : 'bold 11.5px') + ' Georgia, serif';
+      ctx.font = (opts.full ? 'bold 16px' : 'bold 12.5px') + ' Georgia, serif';
       ctx.fillStyle = '#241a10'; ctx.fillText(lm.name, X, Y - (opts.full ? 16 : 10));
     }
   }
@@ -112,18 +113,23 @@ LW.drawInkMap = function drawInkMap(ctx, state, x, y, w, h, opts) {
       ctx.fillStyle = '#fff3c4';
       ctx.beginPath(); ctx.arc(X, Y, R * 0.42, 0, Math.PI * 2); ctx.fill();
     }
-    ctx.font = 'bold ' + (opts.full ? 19 : 10.5) + 'px Georgia, serif';
+    ctx.font = 'bold ' + (opts.full ? 19 : 13) + 'px Georgia, serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = s.inked ? '#241a10' : '#4a5058';
-    const labelDy = v.id === 'mudlark' ? -R - 22 : v.id === 'rook' ? R + 20 : -R - 6;
+    const labelDy = v.id === 'mudlark' ? -R - 24 : v.id === 'rook' ? R + 22 : -R - 7;
     const vLabel = opts.full
       ? v.name + (s.flooded ? ' — FLOODED' : s.inked ? '' : ' — grey')
       : v.name.replace(' Row', '').replace(' Hollow', '');
+    // Parchment halo so the bigger mini labels stay legible over routes.
+    ctx.strokeStyle = 'rgba(232,217,176,0.9)'; ctx.lineWidth = 3.5;
+    ctx.strokeText(vLabel, X, Y + labelDy);
+    ctx.fillStyle = s.inked ? '#241a10' : '#454c54';
     ctx.fillText(vLabel, X, Y + labelDy);
   }
-  // Ferryman marker.
+  // Ferryman marker with a white ring — find yourself at a glance.
   const PX = T.px(state.player.x), PY = T.py(state.player.z);
+  ctx.strokeStyle = '#c8541e'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(PX, PY, opts.full ? 15 : 11, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = '#c8541e'; ctx.strokeStyle = '#fff8e6'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(PX, PY, opts.full ? 9 : 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(PX, PY, opts.full ? 9 : 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.restore();
 };
