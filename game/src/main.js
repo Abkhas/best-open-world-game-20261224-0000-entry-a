@@ -25,7 +25,7 @@
       camera: Object.assign(LW.makeCamera(), { tx: -27, tz: 3, dist: 17, height: 8.5 }),
       carrying: [], parcelsAtStore: LW.parcelAddressList(), delivered: 0,
       inkPots: 7, inking: null, ferry: null, cacheDiscovered: false,
-      gulls: LW.makeGullFlock(26), mapOpen: false, shot: null,
+      gulls: LW.makeGullFlock(18), mapOpen: false, shot: null,
       prompt: '', message: '', messageAt: -99, forkSign: null, routeChoice: 0,
     };
   }

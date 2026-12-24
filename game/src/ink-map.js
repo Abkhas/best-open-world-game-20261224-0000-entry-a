@@ -81,8 +81,9 @@ LW.drawInkMap = function drawInkMap(ctx, state, x, y, w, h, opts) {
     const X = T.px(lm.x), Y = T.py(lm.z);
     ctx.fillStyle = '#3a2c1c';
     ctx.beginPath(); ctx.moveTo(X, Y - (opts.full ? 11 : 7)); ctx.lineTo(X - 6, Y + 4); ctx.lineTo(X + 6, Y + 4); ctx.closePath(); ctx.fill();
-    if (opts.full || w > 240) {
-      ctx.font = (opts.full ? 'bold 16px' : 'bold 11px') + ' Georgia, serif';
+    const majorOnMini = ['Salt Needle', 'Gull Arch', 'Reed Crown', 'Lantern Hill'].includes(lm.name);
+    if (opts.full || majorOnMini) {
+      ctx.font = (opts.full ? 'bold 16px' : 'bold 11.5px') + ' Georgia, serif';
       ctx.fillStyle = '#241a10'; ctx.fillText(lm.name, X, Y - (opts.full ? 16 : 10));
     }
   }
@@ -115,7 +116,10 @@ LW.drawInkMap = function drawInkMap(ctx, state, x, y, w, h, opts) {
     ctx.textAlign = 'center';
     ctx.fillStyle = s.inked ? '#241a10' : '#4a5058';
     const labelDy = v.id === 'mudlark' ? -R - 22 : v.id === 'rook' ? R + 20 : -R - 6;
-    ctx.fillText(v.name + (s.flooded ? ' — FLOODED' : s.inked ? '' : ' — grey'), X, Y + labelDy);
+    const vLabel = opts.full
+      ? v.name + (s.flooded ? ' — FLOODED' : s.inked ? '' : ' — grey')
+      : v.name.replace(' Row', '').replace(' Hollow', '');
+    ctx.fillText(vLabel, X, Y + labelDy);
   }
   // Ferryman marker.
   const PX = T.px(state.player.x), PY = T.py(state.player.z);

@@ -74,7 +74,7 @@ LW.drawValleyGround = function drawValleyGround(ctx, state) {
   ctx.fillStyle = '#8a6f4d'; ctx.fillRect(0, 300, LW.VIEW_W, LW.VIEW_H - 300);
   const cam = state.camera;
   const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
-  const step = 10;
+  const step = 13;
   const tiles = [];
   for (let gx = -84; gx < 84; gx += step) {
     for (let gz = -12; gz < 150; gz += step) {
@@ -98,13 +98,13 @@ LW.drawValleyGround = function drawValleyGround(ctx, state) {
     const checker = ((t.gx / step + t.gz / step) % 2 + 2) % 2;
     if (hAvg < state.tide - 0.05) {
       // Open tide water: teal with a dawn shimmer stripe.
-      fill = checker ? '#12707e' : '#0e6472';
+      fill = '#106a78';
     } else if (hAvg < state.tide + 0.35) {
-      fill = checker ? '#8a6f4d' : '#7d6444'; // wet mud at the waterline
+      fill = checker ? '#86704e' : '#7f6847'; // wet mud at the waterline
     } else if (hAvg > 2.4) {
-      fill = checker ? '#5f7d4a' : '#557244'; // rim grass
+      fill = '#5a7847'; // rim grass
     } else {
-      fill = checker ? '#a8875c' : '#9c7c52'; // dry mudflat
+      fill = checker ? '#a2835a' : '#9d7e56'; // dry mudflat
     }
     poly(ctx, pts, fill);
     if (hAvg < state.tide - 0.05 && hash(t.gx * 7 + t.gz) > 0.86) {
@@ -139,7 +139,7 @@ LW.drawRouteLine = function drawRouteLine(ctx, state, route) {
     const laid = fromB ? t0 >= 1 - laidTo : t1 <= laidTo + 0.001;
     const p0 = LW.routePoint(route, t0), p1 = LW.routePoint(route, t1);
     const dirx = p1.x - p0.x, dirz = p1.z - p0.z, len = Math.hypot(dirx, dirz) || 1;
-    const nx = -dirz / len, nz = dirx / len, W = 1.15;
+    const nx = -dirz / len, nz = dirx / len, W = 1.5;
     const y0 = Math.max(LW.groundHeight(p0.x, p0.z), state.tide) + 0.55;
     const y1 = Math.max(LW.groundHeight(p1.x, p1.z), state.tide) + 0.55;
     if (laid) {
@@ -148,14 +148,14 @@ LW.drawRouteLine = function drawRouteLine(ctx, state, route) {
         LW.projectPoint(state, p0.x + nx * W, y0, p0.z + nz * W),
         LW.projectPoint(state, p1.x + nx * W, y1, p1.z + nz * W),
         LW.projectPoint(state, p1.x - nx * W, y1, p1.z - nz * W),
-      ], i % 2 ? '#241a12' : '#2e2115');
+      ], i % 2 ? '#171008' : '#20160d');
       // Ochre edge rails + wet ink centre line: the scar that reads at 384.
       line(ctx, LW.projectPoint(state, p0.x - nx * W, y0 + 0.06, p0.z - nz * W),
-        LW.projectPoint(state, p1.x - nx * W, y1 + 0.06, p1.z - nz * W), '#d9903a', 2.4);
+        LW.projectPoint(state, p1.x - nx * W, y1 + 0.06, p1.z - nz * W), '#e09a3a', 3.4);
       line(ctx, LW.projectPoint(state, p0.x + nx * W, y0 + 0.06, p0.z + nz * W),
-        LW.projectPoint(state, p1.x + nx * W, y1 + 0.06, p1.z + nz * W), '#d9903a', 2.4);
+        LW.projectPoint(state, p1.x + nx * W, y1 + 0.06, p1.z + nz * W), '#e09a3a', 3.4);
       line(ctx, LW.projectPoint(state, p0.x, y0 + 0.08, p0.z),
-        LW.projectPoint(state, p1.x, y1 + 0.08, p1.z), '#0c0a08', 3);
+        LW.projectPoint(state, p1.x, y1 + 0.08, p1.z), '#050403', 5.5);
     } else if (r.progress > 0 || state.shot === 'cover') {
       // Ahead of the hammer: pale survey stakes + dotted ink line to come.
       if (i % 3 === 0) {
@@ -169,7 +169,7 @@ LW.drawRouteLine = function drawRouteLine(ctx, state, route) {
       }
       if (i % 2 === 0) {
         line(ctx, LW.projectPoint(state, p0.x, y0, p0.z), LW.projectPoint(state, p1.x, y1, p1.z),
-          'rgba(20,16,12,0.55)', 2);
+          'rgba(10,8,6,0.85)', 3.6);
       }
     }
     // Support stakes under the deck.
@@ -522,19 +522,30 @@ LW.drawFerryman = function drawFerryman(ctx, state) {
     : onFerry ? 'pole' : 'walk';
   if (pose === 'hammer') {
     const raise = state.shot ? 1 : 0.5 + 0.5 * Math.sin(state.t * 3.4);
-    const handX = shX + H * (0.24 + raise * 0.16), handY = shY - H * (0.02 + raise * 0.3);
+    // Both hands grip the haft; the head sits ON the haft axis, cocked back
+    // over the stake at his feet so the next blow's contact point is clear.
+    const handX = shX + H * (0.3 + raise * 0.1), handY = shY - H * (0.04 + raise * 0.2);
+    const tipX = handX + H * 0.26, tipY = handY - H * 0.13;
+    const haftAngle = Math.atan2(tipY - handY, tipX - handX);
+    ctx.strokeStyle = '#5a3d20'; ctx.lineWidth = H * 0.04;
+    ctx.beginPath();
+    ctx.moveTo(handX - Math.cos(haftAngle) * H * 0.16, handY - Math.sin(haftAngle) * H * 0.16);
+    ctx.lineTo(tipX, tipY); ctx.stroke();
+    ctx.save(); ctx.translate(tipX, tipY); ctx.rotate(haftAngle + Math.PI / 2);
+    ctx.fillStyle = '#2c343a'; ctx.fillRect(-H * 0.06, -H * 0.16, H * 0.12, H * 0.32);
+    ctx.fillStyle = '#7d8894'; ctx.fillRect(-H * 0.06, H * 0.09, H * 0.12, H * 0.07);
+    ctx.restore();
+    ctx.strokeStyle = '#c96a1e'; ctx.lineWidth = H * 0.052;
     ctx.beginPath(); ctx.moveTo(shX + H * 0.12, shY + H * 0.05);
     ctx.lineTo(handX, handY); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(shX - H * 0.1, shY + H * 0.06);
-    ctx.lineTo(shX + H * 0.22, shY + H * 0.3); ctx.stroke();
-    // Stake hammer: long haft + heavy head, raised over the next stake.
-    ctx.strokeStyle = '#5a3d20'; ctx.lineWidth = H * 0.034;
-    const tipX = handX + H * 0.26, tipY = handY - H * 0.22;
-    ctx.beginPath(); ctx.moveTo(handX - H * 0.1, handY + H * 0.13); ctx.lineTo(tipX, tipY); ctx.stroke();
-    ctx.save(); ctx.translate(tipX, tipY); ctx.rotate(-0.72);
-    ctx.fillStyle = '#2c343a'; ctx.fillRect(-H * 0.055, -H * 0.15, H * 0.11, H * 0.3);
-    ctx.fillStyle = '#57616a'; ctx.fillRect(-H * 0.055, -H * 0.15, H * 0.11, H * 0.07);
-    ctx.restore();
+    ctx.lineTo(handX - Math.cos(haftAngle) * H * 0.13, handY - Math.sin(haftAngle) * H * 0.13 + H * 0.03); ctx.stroke();
+    // Gripping hands over the haft.
+    ctx.fillStyle = '#d9a066';
+    ctx.beginPath(); ctx.arc(handX, handY, H * 0.045, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath();
+    ctx.arc(handX - Math.cos(haftAngle) * H * 0.13, handY - Math.sin(haftAngle) * H * 0.13, H * 0.042, 0, Math.PI * 2);
+    ctx.fill();
     // The stake he is about to drive, at his feet on the ink line.
     ctx.strokeStyle = '#e8dcc0'; ctx.lineWidth = Math.min(9, H * 0.05);
     ctx.beginPath(); ctx.moveTo(feet.x + H * 0.52, feet.y + H * 0.02);
@@ -595,7 +606,7 @@ LW.drawFerryBoat = function drawFerryBoat(ctx, state) {
 
 // Reeds bending in the wind + tide poles with drowning stripes.
 LW.drawReedsAndTidePoles = function drawReedsAndTidePoles(ctx, state) {
-  for (let i = 0; i < 84; i++) {
+  for (let i = 0; i < 58; i++) {
     const x = -72 + hash(i * 3.1) * 144, z = hash(i * 7.7) * 138;
     const gy = LW.groundHeight(x, z);
     if (gy < state.tide - 0.9 || gy > state.tide + 1.1) continue;
@@ -753,8 +764,8 @@ LW.drawHud = function drawHud(ctx, state) {
     const fork = state.forkSign;
     if (fork) {
       const fp = LW.projectPoint(state, fork.x, 3.2, fork.z);
-      textPlate(ctx, fp ? Math.max(540, Math.min(700, fp.x)) : 620,
-        fp ? Math.max(392, Math.min(432, fp.y)) : 412,
+      textPlate(ctx, fp ? Math.max(490, Math.min(575, fp.x)) : 535,
+        fp ? Math.max(364, Math.min(382, fp.y)) : 373,
         ['INK 60 m — 90 s, -2 ink pots', 'FERRY — +4 min, far village greys'],
         { size: shot === 'cover' ? 27 : 22, bg: 'rgba(243,231,195,0.95)', border: '#241a10',
           colors: ['#14100c', '#7a2410'] });
@@ -772,7 +783,7 @@ LW.drawHud = function drawHud(ctx, state) {
   textPlate(ctx, 400, 606, ['Inked roads stay. Grey villages flood.'], { size: 25 });
   // Corner ink-map inset (not on the full-map shot).
   if (shot !== 'map') {
-    const mw = shot === 'cover' ? 252 : 224, mh = shot === 'cover' ? 178 : 184;
+    const mw = shot ? 288 : 224, mh = shot ? 210 : 184;
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 12;
     LW.drawInkMap(ctx, state, LW.VIEW_W - mw - 14, LW.VIEW_H - mh - 14, mw, mh, {});
