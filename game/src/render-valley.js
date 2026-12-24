@@ -345,7 +345,7 @@ LW.drawVillage = function drawVillage(ctx, state, village) {
     const tw = ctx.measureText(label).width + 18;
     const by = centre.y - centre.s * 6.4;
     const bx = Math.max(tw / 2 + 4, Math.min(LW.VIEW_W - tw / 2 - 4,
-      centre.x + (village.id === 'mudlark' ? 58 : 0)));
+      centre.x + (village.id === 'mudlark' ? -52 : 0)));
     ctx.fillStyle = grey ? 'rgba(70,78,86,0.92)' : 'rgba(36,26,18,0.92)';
     ctx.fillRect(bx - tw / 2, by - 24, tw, 32);
     ctx.fillStyle = grey ? '#d5dade' : '#f6d9a0';
